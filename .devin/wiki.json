@@ -1,127 +1,149 @@
 {
   "repo_notes": [
     {
-      "content": "LayerZero V2 is an omnichain interoperability protocol implemented across 7 blockchain platforms: EVM (Solidity), Solana (Rust/Anchor), Aptos (Move), Sui (Move), TON (FunC), Initia (Move), and IOTA (Move). Each chain implementation follows the same architecture with an Endpoint V2 protocol layer, ULN 302 message library, DVN and Executor workers, and OApp/OFT application standards. Code is located in packages/layerzero-v2/{chain}/ directories."
+      "content": "LayerZero V2 is an omnichain interoperability protocol with a consistent architecture across 7 VMs: EVM (Solidity), Solana (Rust/Anchor), Aptos (Move), Sui (Move), TON (FunC), Initia (Move), and IOTA (Move). The protocol follows a universal message lifecycle: (1) Application calls endpoint.send() with message and options, (2) MessageLib (ULN 302) emits packet for DVN verification, (3) DVNs verify the packet hash on destination, (4) Executor calls endpoint.lzReceive() to deliver message, (5) Optional lzCompose() for composed message handling. Each chain implements the same interfaces (Endpoint, MessageLib, DVN, Executor, OApp, OFT) adapted to its VM's programming model. Code is in packages/layerzero-v2/{chain}/ directories."
+    },
+    {
+      "content": "Key chain-agnostic workflows: SENDING requires quoting fees via quoteSend/quote, then calling send() with MessagingFee. RECEIVING requires implementing lzReceive() callback and validating the origin. SECURITY CONFIG involves setting DVNs (required + optional) and confirmations per pathway. PEER MANAGEMENT requires setPeer() on both endpoints to establish trust. TOKEN BRIDGING (OFT) uses debit on source, credit on destination with shared decimals normalization. All chains implement these patterns - documentation should show how each VM maps to these concepts."
     }
   ],
   "pages": [
     {
       "title": "Overview",
-      "purpose": "Introduce LayerZero V2 as an omnichain messaging protocol, explaining its architecture across EVM, Solana, Aptos, Sui, TON, Initia, and IOTA. Cover the core concepts: Endpoint V2 (messaging interface), MessageLibs (verification), Workers (DVN/Executor), and OApp standards.",
+      "purpose": "High-level introduction to LayerZero V2 as an omnichain messaging protocol. Explain the problem it solves, the multi-VM support (EVM, Solana, Sui, Aptos, TON, Initia, IOTA), and provide a map of the codebase structure.",
       "page_notes": [
         {
-          "content": "Focus on the shared architecture pattern across all chains. Reference packages/layerzero-v2/ as the root for all implementations."
+          "content": "Focus on packages/layerzero-v2/ as the root. Explain that each chain folder contains equivalent implementations of the same protocol components. Link to the README.md for build instructions."
+        }
+      ]
+    },
+    {
+      "title": "Core Concepts and Workflows",
+      "purpose": "Document the chain-agnostic LayerZero concepts that apply across all VMs: the message lifecycle (send → verify → receive → compose), security stack configuration (DVNs, confirmations), execution model (Executors, gas abstraction), and common integration patterns.",
+      "page_notes": [
+        {
+          "content": "This is the KEY reference page. Cover: (1) Message Lifecycle - send() → MessageLib → DVN verification → lzReceive() → optional lzCompose(), (2) Packet structure and GUID generation, (3) Security configuration - required/optional DVNs, confirmation thresholds, pathway configs, (4) Fee model - native fees, LZ token fees, executor fees, DVN fees, (5) OApp integration pattern - setPeer, setDelegate, enforced options, (6) OFT integration pattern - shared decimals, debit/credit, rate limiting. These concepts are implemented identically in semantics across all chains."
         }
       ]
     },
     {
       "title": "Endpoint V2 Protocol",
-      "purpose": "Document the core Endpoint V2 protocol that handles cross-chain message sending, receiving, and verification. This is the immutable messaging interface.",
+      "purpose": "Document the core Endpoint V2 interface that all chains implement. This is the immutable messaging interface applications interact with.",
+      "parent": "Core Concepts and Workflows",
       "page_notes": [
         {
-          "content": "Cover: EVM (evm/protocol/contracts/EndpointV2.sol), Solana (solana/programs/programs/endpoint/), Sui (sui/contracts/endpoint-v2/), Aptos (aptos/contracts/endpoint_v2/), TON (ton/src/protocol/endpoint/), Initia (initia/contracts/endpoint_v2/). Include interfaces like ILayerZeroEndpointV2, message channels, composers."
+          "content": "Cover the universal Endpoint interface: send(), quote(), lzReceive(), lzCompose(), clear(), burn(), nilify(). Explain MessageLibManager (library registration, defaults, per-OApp configs), MessagingChannel (nonce management, inbound/outbound tracking), MessagingComposer (composed message handling). Reference implementations: EVM (evm/protocol/contracts/EndpointV2.sol), Solana (solana/programs/programs/endpoint/), Sui (sui/contracts/endpoint-v2/), Aptos (aptos/contracts/endpoint_v2/), TON (ton/src/protocol/endpoint/), Initia (initia/contracts/endpoint_v2/)."
         }
       ]
     },
     {
       "title": "Message Libraries",
-      "purpose": "Document the MessageLib system including ULN 302 (Ultra Light Node), ReadLib, SimpleMessageLib, and BlockedMessageLib implementations across all chains.",
+      "purpose": "Document the MessageLib system - the verification layer between Endpoint and Workers. Focus on ULN 302 as the primary production library.",
+      "parent": "Core Concepts and Workflows",
       "page_notes": [
         {
-          "content": "Cover: EVM (evm/messagelib/contracts/uln/), Solana (solana/programs/programs/uln/), Sui (sui/contracts/message-libs/uln-302/), Aptos (aptos/contracts/msglib/), TON (ton/src/protocol/msglibs/ultralightnode/). Focus on packet encoding, verification flow, and DVN integration."
+          "content": "Explain MessageLib role: encode packets (PacketV1Codec), coordinate DVN verification, handle executor fee collection. Cover ULN 302 architecture: send-side (assignJob to DVNs/Executor), receive-side (verify with threshold, commitVerification). Document config structures: UlnConfig (confirmations, requiredDVNs, optionalDVNs, optionalThreshold). Also cover ReadLib for cross-chain reads, SimpleMessageLib for testing, BlockedMessageLib for pathway blocking. Paths: EVM (evm/messagelib/contracts/uln/), Solana (solana/programs/programs/uln/), Sui (sui/contracts/message-libs/uln-302/), Aptos (aptos/contracts/msglib/libs/uln_302/), TON (ton/src/protocol/msglibs/ultralightnode/)."
         }
       ]
     },
     {
       "title": "Workers - DVN and Executor",
-      "purpose": "Document the off-chain worker infrastructure: DVN (Decentralized Verifier Networks) for message verification and Executors for destination chain execution.",
+      "purpose": "Document the off-chain worker contracts: DVNs for message verification and Executors for destination chain execution.",
+      "parent": "Core Concepts and Workflows",
       "page_notes": [
         {
-          "content": "Cover DVN implementations: EVM (evm/messagelib/contracts/uln/dvn/), Solana (solana/programs/programs/dvn/), Sui (sui/contracts/workers/dvns/), Aptos (aptos/contracts/workers/dvn/), TON (ton/src/workers/dvn/). Cover Executor: EVM (evm/messagelib/contracts/Executor.sol), Solana (solana/programs/programs/executor/), Sui (sui/contracts/workers/executors/), Aptos (aptos/contracts/workers/executor/), TON (ton/src/workers/executor/)."
+          "content": "DVN workflow: (1) Listen for PacketSent events, (2) Verify packet on source chain, (3) Call MessageLib.verify() on destination with signatures/proofs. DVN contracts handle fee quoting (getFee) and verification (verify). Executor workflow: (1) Get assigned via MessageLib, (2) Wait for DVN verification threshold, (3) Call endpoint.lzReceive() with packet and gas. Executor handles native drops and composed messages. Cover fee libraries (DVNFeeLib, ExecutorFeeLib) and PriceFeed for cross-chain gas pricing. Paths: DVN - EVM (evm/messagelib/contracts/uln/dvn/), Solana (solana/programs/programs/dvn/), Sui (sui/contracts/workers/dvns/), Aptos (aptos/contracts/workers/dvn/), TON (ton/src/workers/dvn/). Executor - EVM (evm/messagelib/contracts/Executor.sol), Solana (solana/programs/programs/executor/), Sui (sui/contracts/workers/executors/), Aptos (aptos/contracts/workers/executor/), TON (ton/src/workers/executor/)."
         }
       ]
     },
     {
       "title": "OApp Standard",
-      "purpose": "Document the OApp (Omnichain Application) standard that provides the base contract for building cross-chain applications.",
+      "purpose": "Document the OApp (Omnichain Application) standard - the base pattern for building cross-chain applications on LayerZero.",
+      "parent": "Core Concepts and Workflows",
       "page_notes": [
         {
-          "content": "Cover: EVM (evm/oapp/contracts/oapp/), Sui (sui/contracts/oapps/oapp/), Aptos (aptos/contracts/oapps/). Include send/receive patterns, peer configuration, and delegate management."
+          "content": "OApp is the integration pattern all LayerZero apps follow. Cover: (1) Inheritance structure - OAppCore (endpoint reference, peer management), OAppSender (_lzSend, quote), OAppReceiver (_lzReceive callback), (2) Peer management - setPeer() establishes trusted remote contracts, peers are stored as bytes32, (3) Delegate pattern - setDelegate() for admin operations, (4) Enforced options - require minimum gas/value for security, (5) Message encoding - application-specific payload formats. Show how the same pattern applies across VMs. Paths: EVM (evm/oapp/contracts/oapp/), Sui (sui/contracts/oapps/oapp/), Aptos (aptos/contracts/oapps/)."
         }
       ]
     },
     {
       "title": "OFT Standard",
-      "purpose": "Document the OFT (Omnichain Fungible Token) standard for cross-chain token transfers without wrapping.",
+      "purpose": "Document the OFT (Omnichain Fungible Token) standard for cross-chain token transfers without wrapping or liquidity pools.",
+      "parent": "Core Concepts and Workflows",
       "page_notes": [
         {
-          "content": "Cover: EVM (evm/oapp/contracts/oft/), Solana (solana/programs/programs/oft/), Sui (sui/contracts/oapps/oft/), Aptos (aptos/contracts/oapps/oft_common/). Include message codecs, fee handling, and rate limiting."
+          "content": "OFT extends OApp for fungible token bridging. Key concepts: (1) Shared decimals - normalize token decimals across chains (usually 6), (2) Debit/Credit model - debit() burns/locks on source, credit() mints/unlocks on destination, (3) OFT vs OFTAdapter - native OFT mints/burns, Adapter wraps existing tokens, (4) Message codec - OFTMsgCodec encodes (sendTo, amountSD, composeMsg), (5) Fee handling - OFTFeeDetail for protocol fees, (6) Rate limiting - per-pathway send/receive limits, (7) Compose messages - attach arbitrary data to transfers. Paths: EVM (evm/oapp/contracts/oft/), Solana (solana/programs/programs/oft/), Sui (sui/contracts/oapps/oft/), Aptos (aptos/contracts/oapps/oft_common/)."
         }
       ]
     },
     {
       "title": "EVM Implementation",
-      "purpose": "Deep dive into the Solidity implementation including protocol, messagelib, and oapp packages.",
+      "purpose": "Deep dive into the Solidity implementation. Show how EVM contracts implement the core LayerZero concepts and workflows.",
       "page_notes": [
         {
-          "content": "Focus on evm/protocol/, evm/messagelib/, evm/oapp/. Cover Foundry test setup. Note that OApp reference implementations have moved to the devtools repo."
+          "content": "EVM is the reference implementation. Map concepts to code: (1) Endpoint - EndpointV2.sol inherits MessageLibManager, MessagingChannel, MessagingComposer, MessagingContext. send() takes MessagingParams and returns MessagingReceipt with GUID, (2) MessageLib - SendUln302.sol/ReceiveUln302.sol split send/receive, UlnBase for shared config, (3) Workers - DVN.sol with MultiSig verification, Executor.sol with native drop support, (4) OApp - OApp.sol combines OAppSender + OAppReceiver, uses OptionsBuilder for encoding, (5) OFT - OFT.sol extends OFTCore with ERC20. Key patterns: interfaces in /interfaces, libraries in /libs, Foundry tests in /test. Build with Foundry. Note: OApp/OFT reference implementations moved to devtools repo."
         }
       ]
     },
     {
       "title": "Solana Implementation",
-      "purpose": "Deep dive into the Rust/Anchor implementation with programs for endpoint, ULN, DVN, executor, and OFT.",
+      "purpose": "Deep dive into the Rust/Anchor implementation. Show how Solana programs implement the core LayerZero concepts using PDAs and CPIs.",
+      "parent": "EVM Implementation",
       "page_notes": [
         {
-          "content": "Focus on solana/programs/programs/ directory structure. Cover Anchor framework usage, program-derived addresses (PDAs), and cross-program invocation patterns."
+          "content": "Solana uses Anchor framework with PDAs for state. Map concepts to code: (1) Endpoint - endpoint program with PDAs for Endpoint config, OAppRegistry, Nonce accounts. send instruction creates PDA-based packet tracking, (2) MessageLib - uln program stores UlnConfig in PDAs, verification uses hash accounts, (3) Workers - dvn program with DvnConfig PDA and signature verification, executor program with fee calculation, (4) OFT - oft program with OftConfig PDA, uses SPL Token for mint/burn via CPI. Key Solana patterns: account validation in instruction handlers, PDA derivation for deterministic addresses, CPI for cross-program calls, zero-copy for large accounts. Focus on solana/programs/programs/ directory. Uses Anchor's #[program] and #[derive(Accounts)] macros."
         }
       ]
     },
     {
       "title": "Sui Implementation",
-      "purpose": "Deep dive into the Move implementation for Sui with PTB (Programmable Transaction Block) builders.",
+      "purpose": "Deep dive into the Move implementation for Sui. Show how Sui contracts implement the core LayerZero concepts using objects and PTBs.",
+      "parent": "EVM Implementation",
       "page_notes": [
         {
-          "content": "Focus on sui/contracts/ including endpoint-v2, message-libs, oapps, ptb-builders, and workers. Cover Sui's object-centric model and Move patterns."
+          "content": "Sui uses Move with object-centric model. Map concepts to code: (1) Endpoint - endpoint_v2.move with shared Endpoint object, AdminCap for permissions, send returns MessagingReceipt, (2) MessageLib - uln_302.move stores config in UlnStore object, verification tracked per packet, (3) Workers - dvn.move with DvnConfig object and hash verification, executor.move with fee quoting, (4) OApp - oapp.move with OAppCap for ownership, peer management via Table, (5) OFT - oft.move with OftStore, uses Coin<T> for token operations. Key Sui patterns: shared vs owned objects, Capabilities for access control, PTB (Programmable Transaction Block) builders in ptb-builders/ for composing calls. Sui-specific: dynamic_call/ for upgradeable dispatch. Focus on sui/contracts/ directory structure."
         }
       ]
     },
     {
       "title": "Aptos Implementation",
-      "purpose": "Deep dive into the Move implementation for Aptos with deployer, endpoint, and msglib packages.",
+      "purpose": "Deep dive into the Move implementation for Aptos. Show how Aptos modules implement the core LayerZero concepts using resources and router patterns.",
+      "parent": "EVM Implementation",
       "page_notes": [
         {
-          "content": "Focus on aptos/contracts/ including endpoint_v2, msglib, oapps, workers. Cover Aptos-specific Move patterns and router architecture."
+          "content": "Aptos uses Move with resource-based model. Map concepts to code: (1) Endpoint - endpoint.move with EndpointStore resource under @layerzero address, registration via contract_identity, (2) MessageLib - uln_302/ with UlnStore, router pattern via msglib_router for upgradeable dispatch, (3) Workers - dvn.move stores hashes, executor.move with quote functions, fee_lib pattern for modular fee calculation, (4) OApp - oft_common/ with codec modules. Key Aptos patterns: resources stored at addresses, signer capabilities, router_node pattern for upgradeable function dispatch (router_node_0, router_node_1_placeholder), deployer/ for object code deployment. Focus on aptos/contracts/ directory."
         }
       ]
     },
     {
       "title": "TON Implementation",
-      "purpose": "Deep dive into the FunC implementation for TON blockchain with protocol, workers, and jetton support.",
+      "purpose": "Deep dive into the FunC implementation for TON. Show how TON contracts implement the core LayerZero concepts using the actor model.",
+      "parent": "EVM Implementation",
       "page_notes": [
         {
-          "content": "Focus on ton/src/ including protocol/ (channel, controller, endpoint), workers/ (dvn, executor), and funC++/ abstractions. Cover TON's actor model and message passing."
+          "content": "TON uses FunC with actor/message-passing model. Map concepts to code: (1) Endpoint - ton/src/protocol/endpoint/ with handler.fc for message processing, storage.fc for state, main.fc for entry points, (2) Channel - protocol/channel/ manages nonces and packet state per pathway, (3) MessageLib - protocol/msglibs/ultralightnode/ with extensive verification logic in 96 .fc files, simpleMsglib/ for testing, (4) Workers - workers/dvn/ and workers/executor/ with handler/storage pattern, (5) Classes - classes/lz/ defines data structures (Packet.fc, Config.fc), classes/msgdata/ for message types. Key TON patterns: funC++/ abstractions (contractMain.fc, handlerCore.fc), storage serialization, internal messages between contracts. Each contract has handler.fc (logic), storage.fc (state), interface.fc (opcodes), main.fc (dispatch). Build uses wrappers/ (TypeScript) for deployment."
         }
       ]
     },
     {
       "title": "Initia Implementation",
-      "purpose": "Document the Move implementation for Initia, which shares patterns with Aptos.",
+      "purpose": "Document the Move implementation for Initia. Show similarities to Aptos while highlighting Initia-specific adaptations.",
+      "parent": "EVM Implementation",
       "page_notes": [
         {
-          "content": "Focus on initia/contracts/ directory. Note similarities to Aptos implementation while highlighting Initia-specific adaptations."
+          "content": "Initia uses Move (Aptos-derived). Map concepts to code: (1) Endpoint - initia/contracts/endpoint_v2/ mirrors Aptos structure with endpoint.move, (2) MessageLib - msglib/ with libs/uln_302/, routers/, msglib_types/, (3) Workers - workers/executor/ (dvn uses placeholder in worker_peripherals/). Structure closely follows Aptos with same router pattern. Key differences: worker_peripherals/ has only placeholder .toml files (fee libs not yet implemented), treasury in separate module. Focus on initia/contracts/ directory. Developers familiar with Aptos implementation can map concepts directly."
         }
       ]
     },
     {
       "title": "IOTA Implementation",
-      "purpose": "Document the Move implementation for IOTA blockchain, including developer documentation, Move examples, TypeScript SDK, and Rust integration.",
+      "purpose": "Document the Move implementation for IOTA blockchain. Show how IOTA's Sui-derived Move implements LayerZero concepts.",
+      "parent": "EVM Implementation",
       "page_notes": [
         {
-          "content": "Focus on iota/ directory at repo root. Cover iota/docs/content/developer/ for Move development guides, iota/docs/examples/move/ for contract examples, iota/docs/content/developer/ts-sdk/ for TypeScript SDK, and iota/docs/examples/rust/ for Rust integration. IOTA uses a Move variant similar to Sui with object-centric programming model."
+          "content": "IOTA uses Move (Sui-derived with object model). Focus on iota/ directory at repo root containing docs and examples rather than protocol implementation. Cover iota/docs/content/developer/ for Move development guides showing IOTA-specific patterns, iota/docs/examples/move/ for contract examples (nft_marketplace, custom_nft, cryptography), iota/docs/content/developer/ts-sdk/ for TypeScript SDK integration, iota/docs/examples/rust/ for Rust integration. IOTA Move shares Sui's object-centric model - developers familiar with Sui implementation can apply same concepts. Note: This directory contains IOTA documentation/examples, not LayerZero protocol contracts for IOTA."
         }
       ]
     }
   ]
 }
-
